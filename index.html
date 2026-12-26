@@ -32,7 +32,14 @@ const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 tg?.ready(); tg?.expand();
 
-const q = new URLSearchParams(location.search);
+const BOT = 'LoversflowersappBot', OWNER = 'zippich';
+const url = new URLSearchParams(location.search);
+const code0 = tg?.initDataUnsafe?.start_param || url.get('tgWebAppStartParam');
+let q = url;
+if (code0) try {
+  const bin = atob(code0.replace(/-/g,'+').replace(/_/g,'/'));
+  q = new URLSearchParams(new TextDecoder().decode(Uint8Array.from(bin, x => x.charCodeAt(0))));
+} catch (e) {}
 $('nm').value = q.get('name') || tg?.initDataUnsafe?.user?.first_name || 'Кохана';
 $('fl').value = q.get('f') || 'rose';
 $('hue').value = q.get('h') || 345;
@@ -129,15 +136,16 @@ function draw(t){
 
 $('nm').oninput = $('fl').onchange = build;
 $('sh').onclick = () => {
-  const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('rb').checked ? 1 : 0, v:1});
-  const link = location.origin + location.pathname + '?' + p;
-  const share = 'https://t.me/share/url?url=' + encodeURIComponent(link);
-  tg?.initData ? tg.openTelegramLink(share) : window.open(share);
+  const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('rb').checked ? 1 : 0});
+  const code = btoa(String.fromCharCode(...new TextEncoder().encode(p.toString())))
+    .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const link = `https://t.me/${BOT}?startapp=${code}`;
+  tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link));
 };
 
-// Отримувач бачить тільки квітку, без кнопок
-if (q.get('v') === '1') {
-  document.querySelector('.p').hidden = true;
+// Кнопки бачить тільки власник, і тільки коли відкрив свій бот напряму
+const isOwner = tg?.initDataUnsafe?.user?.username?.toLowerCase() === OWNER;
+if (!isOwner || code0) {
   document.querySelector('.p').style.display = 'none';
   $('cv').style.width = 'min(100vw,66vh)';
 }
