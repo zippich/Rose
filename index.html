@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Квіти з імен</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{margin:0;background:#170d14;color:#fff;font:16px system-ui;text-align:center}
+  canvas{display:block;margin:auto;width:min(100vw,42vh);aspect-ratio:2/3}
+  .p{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:12px}
+  input,select,button{font:inherit;padding:8px;border-radius:8px;border:0}
+  input[type=range]{width:90%;height:14px;padding:0;appearance:none;
+    background:linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta,red)}
+  input[type=range]::-webkit-slider-thumb{appearance:none;width:26px;height:26px;border-radius:50%;background:#fff}
+</style>
+</head>
+<body>
+<canvas id="cv" width="800" height="1200"></canvas>
+<div class="p">
+  <input id="nm" maxlength="20" placeholder="Ім'я" aria-label="Ім'я">
+  <select id="fl" aria-label="Квітка">
+    <option value="rose">Троянда</option><option value="tulip">Тюльпан</option>
+    <option value="daisy">Ромашка</option><option value="mum">Хризантема</option>
+  </select>
+  <input id="hue" type="range" max="360" aria-label="Колір">
+  <label><input id="rb" type="checkbox"> Веселка</label>
+  <button id="sh">Поділитися</button>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+
+const q = new URLSearchParams(location.search);
+$('nm').value = q.get('name') || tg?.initDataUnsafe?.user?.first_name || 'Кохана';
+$('fl').value = q.get('f') || 'rose';
+$('hue').value = q.get('h') || 345;
+$('rb').checked = q.get('r') === '1';
+
+const mask = document.createElement('canvas');
+mask.width = 800; mask.height = 1200;
+const m = mask.getContext('2d', {willReadFrequently:true});
+const c = $('cv').getContext('2d');
+let dots = [], start = 0;
+
+// Червоний канал = яскравість пелюстки, зелений = стебло, синій = серединка
+function paint(color, p){
+  m.fillStyle = color; m.fill(p);
+  m.globalCompositeOperation = 'destination-out';
+  m.lineWidth = 9; m.stroke(p);
+  m.globalCompositeOperation = 'source-over';
+}
+const petal = (l, d) => paint(`rgb(${l},0,0)`, new Path2D(d));
+function ring(n, r, len, w, l, turn){
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2 + turn, p = new Path2D();
+    p.ellipse(400 + Math.cos(a)*r, 340 + Math.sin(a)*r, len, w, a, 0, Math.PI*2);
+    paint(`rgb(${l + (i%2)*30},0,0)`, p);
+  }
+}
+
+const flowers = {
+  rose(){
+    petal(110,'M400 70 Q640 60 690 270 Q720 520 400 610 Q80 520 110 270 Q160 60 400 70 Z');
+    petal(150,'M130 230 Q260 230 340 380 Q400 500 470 590 Q180 640 130 230 Z');
+    petal(140,'M670 230 Q540 230 460 380 Q400 500 330 590 Q620 640 670 230 Z');
+    petal(180,'M230 190 Q400 70 570 190 Q600 420 400 450 Q200 420 230 190 Z');
+    petal(120,'M290 200 Q400 130 510 210 Q500 350 400 360 Q300 340 290 200 Z');
+    petal(210,'M340 220 Q430 170 470 250 Q440 320 380 300 Q330 270 340 220 Z');
+    petal(160,'M190 360 Q300 500 440 470 Q560 440 610 360 Q600 600 400 610 Q210 600 190 360 Z');
+  },
+  tulip(){
+    petal(120,'M400 60 Q580 220 540 520 L260 520 Q220 220 400 60 Z');
+    petal(170,'M160 140 Q380 220 440 600 Q120 600 160 140 Z');
+    petal(150,'M640 140 Q420 220 360 600 Q680 600 640 140 Z');
+    petal(200,'M400 260 Q560 420 400 610 Q240 420 400 260 Z');
+  },
+  daisy(){
+    ring(14, 190, 140, 52, 160, 0);
+    const p = new Path2D(); p.arc(400, 340, 105, 0, Math.PI*2); paint('rgb(0,0,255)', p);
+  },
+  mum(){
+    ring(22, 200, 130, 30, 120, 0);
+    ring(16, 135, 100, 30, 155, .2);
+    ring(10, 70, 75, 28, 185, .1);
+  }
+};
+
+function build(){
+  m.clearRect(0,0,800,1200);
+  paint('rgb(0,160,0)', new Path2D('M385 520 Q420 850 375 1170 L415 1170 Q460 850 420 520 Z'));
+  paint('rgb(0,190,0)', new Path2D('M405 850 Q520 700 700 760 Q580 930 405 850 Z'));
+  paint('rgb(0,170,0)', new Path2D('M395 960 Q270 820 100 890 Q230 1060 395 960 Z'));
+  flowers[$('fl').value in flowers ? $('fl').value : 'rose']();
+
+  const px = m.getImageData(0,0,800,1200).data;
+  const letters = [...(($('nm').value.trim() || 'Квітка').toUpperCase() + ' ')];
+  dots = []; let i = 0;
+  for (let y = 10; y < 1200; y += 18)
+    for (let x = 8; x < 800; x += 15) {
+      const k = (y*800 + x)*4;
+      if (px[k+3] > 200)
+        dots.push({x, y, r:px[k], g:px[k+1], b:px[k+2], ch:letters[i++ % letters.length]});
+    }
+  dots.sort((a,b) => b.y - a.y);
+  start = performance.now();
+}
+
+function draw(t){
+  c.clearRect(0,0,800,1200);
+  c.font = 'bold 20px Georgia, serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const h = +$('hue').value, rainbow = $('rb').checked;
+  const shown = Math.min(dots.length, Math.max(0, (t - start) * 1.5));
+  for (let i = 0; i < shown; i++) {
+    const d = dots[i];
+    const wave = Math.sin((d.x + d.y)/90 - t/350);   // переливання
+    if (d.g > d.r && d.g > d.b) c.fillStyle = `hsl(135,45%,${42 + wave*10}%)`;
+    else if (d.b > d.r)         c.fillStyle = `hsl(48,95%,${55 + wave*15}%)`;
+    else {
+      const hue = rainbow ? (d.x + d.y)/3 + t/15 : h + wave*18;
+      c.fillStyle = `hsl(${hue},90%,${d.r/4 + 12 + wave*14}%)`;
+    }
+    c.fillText(d.ch, d.x, d.y);
+  }
+  requestAnimationFrame(draw);
+}
+
+$('nm').oninput = $('fl').onchange = build;
+$('sh').onclick = () => {
+  const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('rb').checked ? 1 : 0});
+  const link = location.origin + location.pathname + '?' + p;
+  const share = 'https://t.me/share/url?url=' + encodeURIComponent(link);
+  tg?.initData ? tg.openTelegramLink(share) : window.open(share);
+};
+
+build();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
