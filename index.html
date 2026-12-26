@@ -129,12 +129,18 @@ function draw(t){
 
 $('nm').oninput = $('fl').onchange = build;
 $('sh').onclick = () => {
-  const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('rb').checked ? 1 : 0});
+  const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('rb').checked ? 1 : 0, v:1});
   const link = location.origin + location.pathname + '?' + p;
   const share = 'https://t.me/share/url?url=' + encodeURIComponent(link);
   tg?.initData ? tg.openTelegramLink(share) : window.open(share);
 };
 
+// Отримувач бачить тільки квітку, без кнопок
+if (q.get('v') === '1') {
+  document.querySelector('.p').hidden = true;
+  document.querySelector('.p').style.display = 'none';
+  $('cv').style.width = 'min(100vw,66vh)';
+}
 build();
 requestAnimationFrame(draw);
 </script>
