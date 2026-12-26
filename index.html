@@ -20,11 +20,20 @@
 <div class="p">
   <input id="nm" maxlength="20" placeholder="Ім'я" aria-label="Ім'я">
   <select id="fl" aria-label="Квітка">
-    <option value="rose">Троянда</option><option value="tulip">Тюльпан</option>
-    <option value="daisy">Ромашка</option><option value="mum">Хризантема</option>
+    <optgroup label="Квіти"><option value="rose">Троянда</option><option value="peony">Півонія</option>
+    <option value="tulip">Тюльпан</option><option value="lily">Лілія</option><option value="lotus">Лотос</option>
+    <option value="sakura">Сакура</option><option value="daisy">Ромашка</option><option value="mum">Хризантема</option>
+    <option value="sun">Соняшник</option></optgroup>
+    <optgroup label="Букети"><option value="b_rose">Букет троянд</option><option value="b_tulip">Букет тюльпанів</option>
+    <option value="b_spring">Весняний мікс</option><option value="b_love">Романтичний мікс</option>
+    <option value="b_sun">Сонячний мікс</option></optgroup>
+  </select>
+  <select id="cm" aria-label="Забарвлення">
+    <option value="0">Мій колір</option><option value="2">Різнокольорові</option>
+    <option value="1">Веселка</option><option value="3">Білі</option>
   </select>
   <input id="hue" type="range" max="360" aria-label="Колір">
-  <label><input id="rb" type="checkbox"> Веселка</label>
+  <label style="width:90%">Кут <input id="tl" type="range" min="20" max="135" style="width:80%"></label>
   <button id="sh">Поділитися</button>
 </div>
 <script>
@@ -43,90 +52,186 @@ if (code0) try {
 $('nm').value = q.get('name') || tg?.initDataUnsafe?.user?.first_name || 'Кохана';
 $('fl').value = q.get('f') || 'rose';
 $('hue').value = q.get('h') || 345;
-$('rb').checked = q.get('r') === '1';
+$('cm').value = q.get('r') || 0;
+$('tl').value = q.get('t') || 80;
 
 const c = $('cv').getContext('2d');
-const CW = 11, CH = 12, COLS = 73, ROWS = 100;
-let start = 0;
+const CW = 10, CH = 11, COLS = 80, ROWS = 110;
+let start = 0, parts = [], yaw = 0, last = 0, drag = null;
 
-// шари пелюсток: [кількість, довжина, ширина (кут), нахил від центру, загин назовні]
-const flowers = {
-  rose:  [[3,140,1.3,.12,-.1],[4,180,1.05,.28,.05],[5,225,.8,.48,.2],[5,265,.7,.75,.35],[6,295,.6,1.05,.4]],
-  tulip: [[3,270,1.15,.5,-.5],[3,300,1.1,.65,-.55]],
-  daisy: [[18,290,.16,1.35,.1],[14,240,.18,1.15,.1]],
-  mum:   [[10,120,.3,.3,-.2],[14,180,.24,.65,-.1],[18,240,.2,1,0],[22,290,.16,1.35,.1]]
+// шар: [кількість, довжина, півширина, нахил, загин, чашка, гострота]
+const F = {
+  rose:  {l:[[3,120,85,.1,-.15,.5],[4,150,100,.22,-.05,.45],[5,185,112,.4,.15,.4],[5,215,125,.65,.45,.35],[6,240,128,.95,.6,.3]]},
+  peony: {l:[[6,120,55,.15,-.3,.5],[8,160,75,.35,-.25,.5],[9,200,90,.65,-.1,.45],[8,240,120,1,.15,.4],[7,265,135,1.3,.2,.3]]},
+  tulip: {l:[[3,250,115,.55,-.75,.55],[3,265,120,.68,-.8,.55]]},
+  lily:  {l:[[3,300,62,.45,1,.25,1],[3,285,48,.35,1,.3,1]], stamen:150},
+  lotus: {l:[[6,200,55,.2,-.1,.5,1],[8,240,65,.55,.05,.45,1],[10,270,68,1,.05,.4,1],[10,280,60,1.4,-.1,.3,1]], stamen:80},
+  sakura:{l:[[5,240,125,1.15,-.2,.3,0,1]], stamen:110},
+  daisy: {l:[[17,260,28,1.35,.25,.2],[15,240,26,1.15,.2,.2]], disk:[75,48]},
+  mum:   {l:[[9,120,18,.25,-.5,.4],[14,170,22,.55,-.45,.4],[18,220,24,.9,-.2,.3],[22,260,26,1.25,.1,.3]]},
+  sun:   {l:[[18,265,34,1.3,.2,.25,1],[18,240,32,1.1,.15,.25,1]], disk:[115,22], hue:46}
 };
 
-function render(t){
-  const age = (t - start)/1000;
-  const bloom = .25 + .75*(1 - Math.pow(1 - Math.min(1, age/3.5), 3));
-  const z = new Float32Array(COLS*ROWS).fill(-1e9), cell = new Array(COLS*ROWS);
-  const yaw = t/2600, ct = Math.cos(.28), st = Math.sin(.28), yawNow = yaw;
-  const put = (x, y, h, kind, light) => {
-    // x, z - площина квітки, y - висота; крутимо й нахиляємо до глядача
-    const X = x*Math.cos(yaw) - h*Math.sin(yaw), Z = x*Math.sin(yaw) + h*Math.cos(yaw);
-    const Y = y*st - Z*ct, depth = y*ct + Z*st;
-    const cx = Math.round((400 + X*1.25)/CW), cy = Math.round((520 - Y*1.25)/CH);
-    if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return;
-    const k = cy*COLS + cx;
-    if (depth > z[k]) { z[k] = depth; cell[k] = {kind, light: light + depth/25}; }
+function head(type, scale, pos, lean, dir, hue){
+  const f = F[type], pts = [];
+  const cl = Math.cos(lean), sl = Math.sin(lean), dx = Math.cos(dir), dz = Math.sin(dir);
+  const tilt3 = (x,y,z) => {           // нахиляємо голівку назовні з букета
+    const a = x*dx + z*dz, b = -x*dz + z*dx, a2 = a*cl + y*sl, y2 = -a*sl + y*cl;
+    return [a2*dx - b*dz, y2, a2*dz + b*dx];
   };
-
-  const name = $('fl').value in flowers ? $('fl').value : 'rose';
-  flowers[name].forEach(([n, len, wid, tilt, curl], layer) => {
+  const add = (p, n, kind, edge, tone) => {
+    const q = tilt3(p[0]*scale, p[1]*scale, p[2]*scale), m = tilt3(...n);
+    pts.push(q[0]+pos[0], q[1]+pos[1], q[2]+pos[2], m[0], m[1], m[2], kind, edge, tone, hue);
+  };
+  f.l.forEach(([n, len, wid, tilt, curl, cup, sharp, notch], layer) => {
     for (let p = 0; p < n; p++) {
-      const phi = p/n*Math.PI*2 + layer*1.1;
-      const at = (u, v) => {
-        const tip = u > .55 ? Math.sqrt(Math.max(0, 1 - Math.pow((u-.55)/.45, 2)*v*v)) : 1;
-        const a = tilt*bloom + curl*u*u*bloom;
-        const d = len*u*tip, r = 14 + d*Math.sin(a);
-        const ang = phi + v*wid*Math.sin(Math.PI*(.2 + u*.65));
-        return [r*Math.cos(ang), d*Math.cos(a) + v*v*35*u - 60, r*Math.sin(ang), tip];
+      const phi = p*Math.PI*2/n + layer*2.4;
+      const jit = Math.sin(p*12.9 + layer*4.1);   // трохи нерівності, як у живої
+      const L = len*(1 + jit*.05), NU = Math.ceil(L*scale/5), NV = Math.ceil(wid*2*scale/5);
+      const spine = [[14, 0]];
+      for (let i = 1; i <= NU; i++) {
+        const u = i/NU, a = tilt + jit*.07 + curl*u*u, b = spine[i-1];
+        spine.push([b[0] + Math.sin(a)*L/NU, b[1] + Math.cos(a)*L/NU]);
+      }
+      const at = (i, v) => {
+        const u = i/NU;
+        let w = sharp ? Math.pow(Math.sin(Math.PI*Math.min(.98, .08 + u*.92)), .8)
+                      : u < .6 ? .25 + .75*Math.sin(u/.6*Math.PI/2) : Math.sqrt(Math.max(.02, 1 - ((u-.6)/.4)**2));
+        w *= wid;
+        const [r, y] = spine[i];
+        const cut = notch && u > .85 ? Math.max(0, 1 - Math.abs(v)*4)*(u-.85)*len*.7 : 0;
+        const ang = Math.max(-1.7, Math.min(1.7, v*w/Math.max(r, 45)));
+        const rr = r - cup*v*v*w*.35 - cut;
+        return [rr*Math.cos(phi+ang), y + cup*v*v*w*.45 - cut*.5, rr*Math.sin(phi+ang)];
       };
-      for (let iu = 0; iu <= 34; iu++) for (let iv = -20; iv <= 20; iv++) {
-        const u = iu/34, v = iv/20;
-        const q0 = at(u, v);
-        // край пелюстки світлий, основа темна
-        const edge = Math.abs(v) > .84 || u > .91;
-        const light = edge ? 66 + (layer%2)*8 : 12 + 40*u*u + 10*Math.sin(phi - yawNow);
-        put(q0[0], q0[1], q0[2], 'p', light);
+      for (let i = 0; i <= NU; i++) for (let k = 0; k <= NV; k++) {
+        const v = k/NV*2 - 1, o = at(i, v);
+        const a = at(Math.min(NU, i+1), v), b = at(Math.max(0, i-1), v);
+        const d = at(i, Math.min(1, v+.1)), e = at(i, Math.max(-1, v-.1));
+        const U = [a[0]-b[0], a[1]-b[1], a[2]-b[2]], V = [d[0]-e[0], d[1]-e[1], d[2]-e[2]];
+        const N = [U[1]*V[2]-U[2]*V[1], U[2]*V[0]-U[0]*V[2], U[0]*V[1]-U[1]*V[0]];
+        const m = Math.hypot(...N) || 1;
+        add(o, [N[0]/m, N[1]/m, N[2]/m], 0, Math.abs(v) > .8 || i/NU > .91 ? 1 : 0, i/NU + jit*.12);
       }
     }
   });
-  if (name === 'daisy')
-    for (let r = 0; r < 75; r += 5) for (let a = 0; a < 6.3; a += .12)
-      put(r*Math.cos(a), 30 - r*r/200, r*Math.sin(a), 'c', 60 - r/4);
-  // стебло
-  for (let s = 0; s < 420; s += 4) for (let w = -9; w <= 9; w += 6)
-    put(w + Math.sin(s/120)*25, -70 - s, 0, 's', 34);
-  return cell;
+  if (f.disk) for (let r = 0; r <= f.disk[0]; r += 6) for (let a = 0; a < 6.28; a += 6/Math.max(r, 6))
+    add([r*Math.cos(a), 45 - r*r/250, r*Math.sin(a)], [0,1,0], type === 'sun' ? 3 : 2, (r % 18) ? 0 : 1, 1 - r/160);
+  if (f.stamen) for (let s2 = 0; s2 < 7; s2++) for (let t = 0; t <= 1; t += .07) {
+    const a = s2*6.28/7, r = 15 + t*t*f.stamen*.5;
+    add([r*Math.cos(a), t*f.stamen, r*Math.sin(a)], [0,1,0], 2, t > .9 ? 1 : 0, t);
+  }
+  return pts;
+}
+
+const PAL = [345, 20, 285, 325, 48, 205, 0];
+const MIX = {
+  b_rose:  ['rose','rose','rose','rose','rose','rose','rose'],
+  b_tulip: ['tulip','tulip','tulip','tulip','tulip','tulip','tulip'],
+  b_spring:['peony','tulip','daisy','sakura','tulip','daisy','sakura'],
+  b_love:  ['rose','peony','rose','lily','rose','peony','sakura'],
+  b_sun:   ['sun','daisy','mum','daisy','mum','sun','daisy']
+};
+
+function build(){
+  const type = $('fl').value, mode = +$('cm').value;
+  const hueOf = (kind, n) => mode === 2 ? PAL[n % PAL.length] : F[kind].hue ?? -1;
+  parts = [];
+  const stem = (from, to) => {
+    for (let t = 0; t <= 1; t += .008) for (let w = -5; w <= 5; w += 5)
+      parts.push(from[0] + (to[0]-from[0])*t*t + w, from[1] + (to[1]-from[1])*t,
+                 from[2] + (to[2]-from[2])*t*t, 0, 0, 1, 1, 0, t, -1);
+  };
+  const leaf = (y, dir) => {
+    for (let u = 0; u <= 1; u += .025) for (let v = -1; v <= 1; v += .09) {
+      const r = u*190, w = v*Math.sin(Math.PI*u)*55;
+      parts.push(r*Math.cos(dir) - w*Math.sin(dir), y + u*90 - u*u*60 + Math.abs(w)*.3,
+                 r*Math.sin(dir) + w*Math.cos(dir), 0, 1, 0, 1, Math.abs(v) < .1 ? 1 : 0, u, -1);
+    }
+  };
+  const push = a => { for (const x of a) parts.push(x); };
+  if (MIX[type]) {
+    MIX[type].forEach((kind, n) => {
+      const d = (n-1)*Math.PI/3, out = n ? 1 : 0;
+      const pos = [Math.cos(d)*205*out, n ? 20 + (n%2)*55 : 140, Math.sin(d)*205*out];
+      push(head(kind, .52, pos, n ? .55 : 0, d, hueOf(kind, n)));
+      stem([Math.cos(d)*14, -470, Math.sin(d)*14], pos);
+    });
+    for (let n = 0; n < 5; n++) leaf(-150, n*1.26 + .5);
+  } else {
+    const kind = F[type] ? type : 'rose';
+    push(head(kind, 1, [0, 30, 0], 0, 0, hueOf(kind, 0)));
+    stem([20, -500, 0], [0, 30, 0]);
+    leaf(-300, .4); leaf(-220, 3.4);
+  }
+  start = performance.now();
 }
 
 function draw(t){
-  c.clearRect(0,0,800,1200);
-  c.font = 'bold 13px monospace';
-  c.textAlign = 'center'; c.textBaseline = 'middle';
-  const word = [...(($('nm').value.trim() || 'Квітка').toLowerCase() + ' ')];
-  const h = +$('hue').value, rainbow = $('rb').checked;
+  const dt = Math.min(50, t - last); last = t;
+  if (!drag) yaw += dt/3200;
   const age = (t - start)/1000;
-  render(t).forEach((d, k) => {
-    const cx = k % COLS, cy = Math.floor(k / COLS);
-    if ((k*7919 % 1000)/1000 > age/2.5) return;   // літери зʼявляються поступово
-    const wave = Math.sin((cx + cy)/5 - t/400);
-    const hue = d.kind === 's' ? 135 : d.kind === 'c' ? 48 : rainbow ? (cx+cy)*5 + t/15 : h + wave*10;
-    const l = Math.max(12, Math.min(94, d.light + wave*9));
-    c.fillStyle = `hsl(${hue},${d.kind === 's' ? 45 : 90}%,${l}%)`;
-    c.globalAlpha = .38; c.fillRect(cx*CW - CW/2, cy*CH - CH/2, CW, CH); c.globalAlpha = 1;
-    c.fillStyle = `hsl(${hue},95%,${Math.min(95, l + 22)}%)`;
-    c.fillText(word[(cx + cy*3) % word.length], cx*CW, cy*CH);
-  });
+  const bloom = .45 + .55*(1 - (1 - Math.min(1, age/3))**3);
+  const el = $('tl').value/100, st = Math.sin(el), ct = Math.cos(el);
+  const cy_ = Math.cos(yaw), sy_ = Math.sin(yaw);
+  const z = new Float32Array(COLS*ROWS).fill(-1e9), id = new Int32Array(COLS*ROWS).fill(-1),
+        lum = new Float32Array(COLS*ROWS);
+  for (let i = 0; i < parts.length; i += 10) {
+    const x = parts[i]*bloom, y = parts[i+1], h = parts[i+2]*bloom;
+    const X = x*cy_ - h*sy_, Z = x*sy_ + h*cy_;
+    const Y = y*st - Z*ct, depth = y*ct + Z*st;
+    const col = Math.round((400 + X*1.08)/CW), row = Math.round((520 - Y*1.08)/CH);
+    if (col < 0 || row < 0 || col >= COLS || row >= ROWS) continue;
+    const k = row*COLS + col;
+    if (depth <= z[k]) continue;
+    const nx = parts[i+3]*cy_ - parts[i+5]*sy_, nz = parts[i+3]*sy_ + parts[i+5]*cy_, ny = parts[i+4];
+    let nY = ny*st - nz*ct, nD = ny*ct + nz*st, nX = nx;
+    if (nD < 0) { nX = -nX; nY = -nY; nD = -nD; }   // пелюстка видна з обох боків
+    z[k] = depth; id[k] = i;
+    lum[k] = Math.max(0, -.45*nX + .55*nY + .7*nD);
+  }
+  c.clearRect(0,0,800,1200);
+  c.font = 'bold 12px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const word = [...(($('nm').value.trim() || 'Квітка').toLowerCase() + ' ')];
+  const own = +$('hue').value, mode = +$('cm').value;
+  for (let k = 0; k < id.length; k++) {
+    const i = id[k];
+    if (i < 0 || (k*7919 % 1000)/1000 > age/2) continue;
+    const col = k % COLS, row = (k/COLS)|0;
+    const kind = parts[i+6], edge = parts[i+7], tone = parts[i+8];
+    const wave = Math.sin((col + row)/7 - t/450);
+    let h = parts[i+9] >= 0 ? parts[i+9] : own, sat = 85, l = 6 + tone*tone*24 + lum[k]*36 + edge*26;
+    if (mode === 1) h = (col + row)*4 + t/15;
+    if (mode === 3 && kind === 0) { sat = 25; l += 24; }
+    if (kind === 1) { h = 130; sat = 45; l = 16 + lum[k]*18 + edge*14; }
+    if (kind === 2) { h = 48; sat = 95; l = 42 + edge*22; }
+    if (kind === 3) { h = 25; sat = 65; l = 18 + edge*22; }
+    l = Math.max(10, Math.min(86, l + wave*7));
+    h += wave*8;
+    c.fillStyle = `hsl(${h},${sat}%,${l*.7}%)`;
+    c.fillRect(col*CW - CW/2, row*CH - CH/2, CW, CH);
+    c.fillStyle = `hsl(${h},${sat}%,${Math.min(95, l + 22)}%)`;
+    c.fillText(word[(col + row*3) % word.length], col*CW, row*CH);
+  }
   requestAnimationFrame(draw);
 }
-function build(){ start = performance.now(); }
 
-$('nm').oninput = $('fl').onchange = build;
+// крутити пальцем: вбік - обертання, вгору-вниз - кут
+const cv = $('cv');
+cv.style.touchAction = 'none';
+tg?.disableVerticalSwipes?.();
+cv.onpointerdown = e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = e => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0])/110;
+  $('tl').value = +$('tl').value + (e.clientY - drag[1])/2;
+  drag = [e.clientX, e.clientY];
+};
+cv.onpointerup = cv.onpointercancel = () => drag = null;
+
+$('nm').oninput = $('fl').onchange = $('cm').onchange = build;
 $('sh').onclick = () => {
-  const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('rb').checked ? 1 : 0});
+  const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('cm').value, t:$('tl').value});
   const code = btoa(String.fromCharCode(...new TextEncoder().encode(p.toString())))
     .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   const link = `https://t.me/${BOT}?startapp=${code}`;
