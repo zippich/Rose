@@ -35,7 +35,7 @@
   <input id="hue" type="range" max="360" aria-label="Колір">
   <label style="width:90%">Кут <input id="tl" type="range" min="20" max="135" style="width:80%"></label>
   <button id="sh">Поділитися</button>
-  <small style="width:100%;opacity:.5">версія 5</small>
+  <small style="width:100%;opacity:.5">версія 6</small>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -234,7 +234,13 @@ cv.onpointermove = e => {
 };
 cv.onpointerup = cv.onpointercancel = () => drag = null;
 
-$('nm').oninput = $('fl').onchange = $('cm').onchange = build;
+// обхід: перша квітка малюється завжди, тому при зміні перезавантажуємо сторінку
+$('nm').onchange = $('fl').onchange = $('cm').onchange = () => {
+  const u = new URL(location.href);   // хвіст після # з даними Telegram зберігається
+  u.search = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value,
+    r:$('cm').value, t:$('tl').value, n:Date.now()});
+  location.replace(u);
+};
 $('sh').onclick = () => {
   const p = new URLSearchParams({name:$('nm').value, f:$('fl').value, h:$('hue').value, r:$('cm').value, t:$('tl').value});
   const code = btoa(String.fromCharCode(...new TextEncoder().encode(p.toString())))
