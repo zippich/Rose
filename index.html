@@ -164,12 +164,13 @@ function build(){
     stem([20, -500, 0], [0, 30, 0]);
     leaf(-300, .4); leaf(-220, 3.4);
   }
-  start = performance.now();
+  start = null;   // відлік почне draw, за своїм годинником
 }
 
 function draw(t){
   const dt = Math.min(50, t - last); last = t;
   if (!drag) yaw += dt/3200;
+  if (start === null) start = t;
   const age = (t - start)/1000;
   const bloom = .45 + .55*(1 - (1 - Math.min(1, age/3))**3);
   const el = $('tl').value/100, st = Math.sin(el), ct = Math.cos(el);
