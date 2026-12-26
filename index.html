@@ -35,6 +35,7 @@
   <input id="hue" type="range" max="360" aria-label="Колір">
   <label style="width:90%">Кут <input id="tl" type="range" min="20" max="135" style="width:80%"></label>
   <button id="sh">Поділитися</button>
+  <small style="width:100%;opacity:.5">версія 5</small>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -164,14 +165,18 @@ function build(){
     stem([20, -500, 0], [0, 30, 0]);
     leaf(-300, .4); leaf(-220, 3.4);
   }
-  start = null;   // відлік почне draw, за своїм годинником
+  start = performance.now();
 }
 
-function draw(t){
-  const dt = Math.min(50, t - last); last = t;
+function draw(){
+  try { frame(performance.now()); }
+  catch (e) { c.fillStyle = '#fff'; c.font = '28px system-ui'; c.textAlign = 'center'; c.fillText(String(e).slice(0,60), 400, 80); }
+  requestAnimationFrame(draw);
+}
+function frame(t){
+  const dt = Math.max(0, Math.min(50, t - last)); last = t;
   if (!drag) yaw += dt/3200;
-  if (start === null) start = t;
-  const age = (t - start)/1000;
+  const age = Math.max(0, (t - start)/1000);
   const bloom = .45 + .55*(1 - (1 - Math.min(1, age/3))**3);
   const el = $('tl').value/100, st = Math.sin(el), ct = Math.cos(el);
   const cy_ = Math.cos(yaw), sy_ = Math.sin(yaw);
@@ -214,7 +219,6 @@ function draw(t){
     c.fillStyle = `hsl(${h},${sat}%,${Math.min(95, l + 22)}%)`;
     c.fillText(word[(col + row*3) % word.length], col*CW, row*CH);
   }
-  requestAnimationFrame(draw);
 }
 
 // крутити пальцем: вбік - обертання, вгору-вниз - кут
